@@ -191,6 +191,10 @@ final class OverlayWindowService {
         for window in overlayWindows {
             window.ignoresMouseEvents = active
         }
+        // When the Touch ID prompt opens or closes (OK or Cancel), macOS moves the
+        // focus to another app by itself. That is not the user switching apps,
+        // so it must not close the overlay.
+        ignoreActivationsUntil = max(ignoreActivationsUntil, Date().addingTimeInterval(1.0))
     }
 
     /// Enable key window status on overlay windows (needed for password input).
