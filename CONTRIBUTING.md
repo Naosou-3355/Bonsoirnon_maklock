@@ -50,7 +50,7 @@ Bonsoir, non includes safety mechanisms to prevent locking yourself out during d
 
 - **Panic key (DEBUG only):** `Cmd+Option+Shift+Control+U` dismisses all overlays instantly
 - **System blacklist:** Terminal, Xcode, Activity Monitor, and other dev tools can never be locked
-- **Dev mode:** In DEBUG builds, overlays auto-dismiss after 25 seconds and include a Skip button
+- **Dev mode:** In DEBUG builds, overlays auto-dismiss after 25 seconds
 - **Timeout failsafe:** After 60 seconds the overlay closes and hides the protected app, which stays locked
 
 **Always test the panic key in a Debug build before working on overlay code.**
