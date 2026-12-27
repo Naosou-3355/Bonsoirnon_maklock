@@ -6,6 +6,13 @@ final class OverlayWindowService {
     static let shared = OverlayWindowService()
 
     private var overlayWindows: [LockOverlayWindow] = []
+
+    /// The window on the primary screen: it shows the unlock card and the password field.
+    private weak var primaryWindow: LockOverlayWindow?
+
+    /// Activations before this date are ignored: hiding the locked app when the overlay
+    /// appears makes macOS activate another app, which must not close the overlay.
+    private var ignoreActivationsUntil = Date.distantPast
     private var timeoutTimer: Timer?
     private var currentApp: ProtectedApp?
 
@@ -13,12 +20,24 @@ final class OverlayWindowService {
     /// Passes the name of the unlocked app.
     var onUnlocked: ((String) -> Void)?
 
+    /// Callback when the overlay closes WITHOUT unlocking (user left, switched app, timeout).
+    var onClosedLocked: (() -> Void)?
+
     private init() {
         // Observe screen configuration changes (connect/disconnect monitors)
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(screensDidChange),
             name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+
+        // Switching to another app (Cmd+Tab, Dock, click) closes the overlay and
+        // leaves the protected app locked, so the user is never trapped.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(otherAppDidActivate),
+            name: NSWorkspace.didActivateApplicationNotification,
             object: nil
         )
     }
@@ -29,6 +48,7 @@ final class OverlayWindowService {
         guard overlayWindows.isEmpty else { return }
 
         currentApp = app
+        ignoreActivationsUntil = Date().addingTimeInterval(1.5)
 
         createOverlayWindows(for: app)
         startTimeoutTimer()
@@ -76,9 +96,29 @@ final class OverlayWindowService {
         hide()
     }
 
+    /// "Not Now": close the overlay, hide the protected app, keep it locked.
+    func leaveLocked() {
+        NSLog("[BonsoirNon] User left the lock screen — app stays locked")
+        dismissWithoutUnlock()
+    }
+
+    /// Quit the protected app, then close the overlay. Nothing is unlocked.
+    func quitLockedApp() {
+        guard let bundleID = currentApp?.bundleIdentifier else {
+            dismissWithoutUnlock()
+            return
+        }
+        let running = NSWorkspace.shared.runningApplications
+            .first(where: { $0.bundleIdentifier == bundleID })
+        dismissWithoutUnlock()
+        running?.terminate()
+        NSLog("[BonsoirNon] Quit locked app: %@", bundleID)
+    }
+
     /// Close the overlay WITHOUT unlocking: the protected app is hidden and stays locked.
-    /// Used by the timeout failsafe so that waiting never grants access.
+    /// Used by "Not Now", "Quit", switching to another app and the timeout failsafe.
     func dismissWithoutUnlock() {
+        guard isShowing else { return }
         stopTimeoutTimer()
         AuthenticationService.shared.cancelAuthentication()
 
@@ -87,7 +127,6 @@ final class OverlayWindowService {
 
         let lockedApp = currentApp
         currentApp = nil
-        ActivityLog.shared.record(.lockTimedOut, app: lockedApp?.name)
 
         if let lockedApp {
             let bundleID = lockedApp.bundleIdentifier
@@ -108,7 +147,27 @@ final class OverlayWindowService {
             }
         }
 
-        NSLog("[BonsoirNon] Overlay timed out — protected app hidden, still locked")
+        onClosedLocked?()
+        NSLog("[BonsoirNon] Overlay closed without unlocking — protected app hidden, still locked")
+    }
+
+    @objc private func otherAppDidActivate(_ notification: Notification) {
+        guard isShowing,
+              Date() >= ignoreActivationsUntil,                       // not the switch caused by hiding the locked app
+              let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.activationPolicy == .regular,                       // a real app, not a system dialog
+              app.bundleIdentifier != Bundle.main.bundleIdentifier,  // not ourselves (password input)
+              app.bundleIdentifier != currentApp?.bundleIdentifier,  // not the locked app
+              !AuthenticationService.shared.isAuthenticating          // don't break a Touch ID prompt
+        else { return }
+
+        NSLog("[BonsoirNon] Switched to %@ — closing overlay, app stays locked",
+              app.bundleIdentifier ?? "?")
+        dismissWithoutUnlock()
+
+        // The app we switched to may itself be protected: its activation was ignored
+        // while the overlay was up, so check it now.
+        AppMonitorService.shared.evaluate(app)
     }
 
     /// Whether an overlay is currently displayed.
@@ -132,16 +191,23 @@ final class OverlayWindowService {
         for window in overlayWindows {
             window.ignoresMouseEvents = active
         }
+        // When the Touch ID prompt opens or closes (OK or Cancel), macOS moves the
+        // focus to another app by itself. That is not the user switching apps,
+        // so it must not close the overlay.
+        ignoreActivationsUntil = max(ignoreActivationsUntil, Date().addingTimeInterval(1.0))
     }
 
     /// Enable key window status on overlay windows (needed for password input).
     func enableKeyboardInput() {
         setTouchIDMode(false)
+        NSApp.activate(ignoringOtherApps: true)
         for window in overlayWindows {
             window.allowKeyStatus = true
-            window.makeKeyAndOrderFront(nil)
         }
-        NSApp.activate(ignoringOtherApps: true)
+        // Make ONLY the primary window key: it holds the password field.
+        // (Making every window key would leave the last screen's window focused.)
+        let target = primaryWindow ?? overlayWindows.first
+        target?.makeKeyAndOrderFront(nil)
     }
 
     // MARK: - Screen Management
@@ -207,6 +273,7 @@ final class OverlayWindowService {
             window.contentView = NSHostingView(rootView: overlayView)
             // Don't make key or activate — system Touch ID dialog needs focus
             window.orderFront(nil)
+            if isPrimary { primaryWindow = window }
             overlayWindows.append(window)
         }
     }
@@ -241,6 +308,7 @@ final class OverlayWindowService {
 
         timeoutTimer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             NSLog("[BonsoirNon Safety] Overlay timeout reached (%.0fs) — hiding app, staying locked", timeout)
+            ActivityLog.shared.record(.lockTimedOut, app: self?.currentAppName)
             self?.dismissWithoutUnlock()
         }
     }

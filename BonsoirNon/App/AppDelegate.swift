@@ -102,6 +102,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Self.sendUnlockNotification(appName: appName)
         }
 
+        // Overlay closed without unlocking (Not Now, Quit, app switch, timeout)
+        OverlayWindowService.shared.onClosedLocked = { [weak self] in
+            guard !OverlayWindowService.shared.isShowing else { return }
+            self?.menuBarController.iconState = .active
+        }
+
         // Start Watch proximity BEFORE app monitoring so Watch has time to connect.
         // This prevents false overlay triggers on app restart.
         if Defaults.shared.appSettings.useWatchUnlock {
