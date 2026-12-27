@@ -9,6 +9,10 @@ final class OverlayWindowService {
 
     /// The window on the primary screen: it shows the unlock card and the password field.
     private weak var primaryWindow: LockOverlayWindow?
+
+    /// Activations before this date are ignored: hiding the locked app when the overlay
+    /// appears makes macOS activate another app, which must not close the overlay.
+    private var ignoreActivationsUntil = Date.distantPast
     private var timeoutTimer: Timer?
     private var currentApp: ProtectedApp?
 
@@ -44,13 +48,17 @@ final class OverlayWindowService {
         guard overlayWindows.isEmpty else { return }
 
         currentApp = app
-
-        // Don't hide the protected app — the overlay blur covers its content,
-        // and hiding it causes macOS to reassign app focus, which interferes
-        // with the system Touch ID dialog.
+        ignoreActivationsUntil = Date().addingTimeInterval(1.5)
 
         createOverlayWindows(for: app)
         startTimeoutTimer()
+        KeyboardGuard.shared.startIfPossible()   // in case the permission was granted since launch
+
+        // Hide the locked app while the overlay is up: its windows leave Mission
+        // Control / App Exposé and it stops receiving keystrokes. Done before the
+        // Touch ID prompt (which the overlay triggers 0.5 s after appearing) so the
+        // focus change doesn't fight with the system dialog. Unhidden on unlock.
+        hideRunningApp(bundleIdentifier: app.bundleIdentifier)
 
         NSLog("[BonsoirNon] Overlay shown for: %@", app.name)
     }
@@ -145,6 +153,7 @@ final class OverlayWindowService {
 
     @objc private func otherAppDidActivate(_ notification: Notification) {
         guard isShowing,
+              Date() >= ignoreActivationsUntil,                       // not the switch caused by hiding the locked app
               let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.activationPolicy == .regular,                       // a real app, not a system dialog
               app.bundleIdentifier != Bundle.main.bundleIdentifier,  // not ourselves (password input)
@@ -274,8 +283,16 @@ final class OverlayWindowService {
             NSLog("[BonsoirNon] App not running, skipping activation: %@", bundleIdentifier)
             return
         }
+        app.unhide()
         app.activate()
         NSLog("[BonsoirNon] Activated app: %@", bundleIdentifier)
+    }
+
+    /// Hide a running app (used while it is locked).
+    func hideRunningApp(bundleIdentifier: String) {
+        NSWorkspace.shared.runningApplications
+            .first(where: { $0.bundleIdentifier == bundleIdentifier })?
+            .hide()
     }
 
     // MARK: - Timeout
@@ -287,6 +304,7 @@ final class OverlayWindowService {
 
         timeoutTimer = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             NSLog("[BonsoirNon Safety] Overlay timeout reached (%.0fs) — hiding app, staying locked", timeout)
+            ActivityLog.shared.record(.lockTimedOut, app: self?.currentAppName)
             self?.dismissWithoutUnlock()
         }
     }
