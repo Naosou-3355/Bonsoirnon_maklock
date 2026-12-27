@@ -1,9 +1,8 @@
 name: Build
 
+# Automatic runs disabled: macOS runners use up the free Actions minutes.
+# Run it by hand from GitHub → Actions → this workflow → Run workflow.
 on:
-  push:
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions: {}

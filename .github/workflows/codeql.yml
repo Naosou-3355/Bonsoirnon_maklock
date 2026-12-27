@@ -1,12 +1,9 @@
 name: CodeQL
 
+# Automatic runs disabled: macOS runners use up the free Actions minutes.
+# Run it by hand from GitHub → Actions → this workflow → Run workflow.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-  schedule:
-    - cron: '23 4 * * 1'
+  workflow_dispatch:
 
 permissions: {}
 
