@@ -5,6 +5,7 @@ struct PasswordInputView: View {
     @State private var password = ""
     @State private var errorMessage: String?
     @State private var shakeOffset: CGFloat = 0
+    @FocusState private var fieldFocused: Bool
 
     let onSuccess: () -> Void
     let onCancel: () -> Void
@@ -18,6 +19,7 @@ struct PasswordInputView: View {
             SecureField("Password", text: $password)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 240)
+                .focused($fieldFocused)
                 .onSubmit { verifyPassword() }
                 .offset(x: shakeOffset)
 
@@ -44,6 +46,13 @@ struct PasswordInputView: View {
                 .shadow(color: .black.opacity(0.3), radius: 20, y: 8)
         )
         .onExitCommand { onCancel() }
+        .onAppear {
+            // Put the cursor in the field as soon as the password view shows.
+            // Short delay: the overlay window must become key first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                fieldFocused = true
+            }
+        }
     }
 
     private func verifyPassword() {
@@ -56,6 +65,7 @@ struct PasswordInputView: View {
             errorMessage = error.localizedDescription
             password = ""
             triggerShake()
+            fieldFocused = true
         case .cancelled:
             break
         }

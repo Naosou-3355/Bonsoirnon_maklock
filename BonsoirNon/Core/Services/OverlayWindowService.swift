@@ -6,6 +6,9 @@ final class OverlayWindowService {
     static let shared = OverlayWindowService()
 
     private var overlayWindows: [LockOverlayWindow] = []
+
+    /// The window on the primary screen: it shows the unlock card and the password field.
+    private weak var primaryWindow: LockOverlayWindow?
     private var timeoutTimer: Timer?
     private var currentApp: ProtectedApp?
 
@@ -184,11 +187,14 @@ final class OverlayWindowService {
     /// Enable key window status on overlay windows (needed for password input).
     func enableKeyboardInput() {
         setTouchIDMode(false)
+        NSApp.activate(ignoringOtherApps: true)
         for window in overlayWindows {
             window.allowKeyStatus = true
-            window.makeKeyAndOrderFront(nil)
         }
-        NSApp.activate(ignoringOtherApps: true)
+        // Make ONLY the primary window key: it holds the password field.
+        // (Making every window key would leave the last screen's window focused.)
+        let target = primaryWindow ?? overlayWindows.first
+        target?.makeKeyAndOrderFront(nil)
     }
 
     // MARK: - Screen Management
@@ -254,6 +260,7 @@ final class OverlayWindowService {
             window.contentView = NSHostingView(rootView: overlayView)
             // Don't make key or activate — system Touch ID dialog needs focus
             window.orderFront(nil)
+            if isPrimary { primaryWindow = window }
             overlayWindows.append(window)
         }
     }
