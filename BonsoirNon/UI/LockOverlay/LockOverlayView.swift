@@ -28,76 +28,91 @@ struct LockOverlayView: View {
             Color.black.opacity(0.4)
                 .ignoresSafeArea()
 
-            if showPasswordInput {
-                PasswordInputView(
-                    onSuccess: {
-                        onDismiss()
-                    },
-                    onCancel: {
-                        showPasswordInput = false
-                    }
-                )
-                .transition(.opacity)
-            } else {
-                // Unlock card
-                VStack(spacing: 20) {
-                    // App icon
-                    AppIconView(bundleIdentifier: bundleIdentifier, size: 64)
+            VStack(spacing: 20) {
+                if showPasswordInput {
+                    PasswordInputView(
+                        onSuccess: {
+                            onDismiss()
+                        },
+                        onCancel: {
+                            showPasswordInput = false
+                        }
+                    )
+                    .transition(.opacity)
+                } else {
+                    // Unlock card
+                    VStack(spacing: 20) {
+                        // App icon
+                        AppIconView(bundleIdentifier: bundleIdentifier, size: 64)
 
-                    // Title
-                    Text("\(appName) is Locked")
-                        .font(BonsoirNonTypography.largeTitle)
-                        .foregroundColor(BonsoirNonColors.textPrimary)
+                        // Title
+                        Text("\(appName) is Locked")
+                            .font(BonsoirNonTypography.largeTitle)
+                            .foregroundColor(BonsoirNonColors.textPrimary)
 
-                    if authState == .authenticating {
-                        // Touch ID in progress
-                        ProgressView()
-                            .controlSize(.regular)
+                        if authState == .authenticating {
+                            // Touch ID in progress
+                            ProgressView()
+                                .controlSize(.regular)
+                                .padding(.top, 4)
+
+                            Text("Authenticating...")
+                                .font(BonsoirNonTypography.body)
+                                .foregroundColor(BonsoirNonColors.textSecondary)
+                        } else {
+                            // Touch ID failed or cancelled — show options
+                            if let errorMessage {
+                                Text(errorMessage)
+                                    .font(BonsoirNonTypography.caption)
+                                    .foregroundColor(BonsoirNonColors.error)
+                            }
+
+                            PrimaryButton("Try Again", icon: "touchid") {
+                                attemptTouchID()
+                            }
                             .padding(.top, 4)
 
-                        Text("Authenticating...")
-                            .font(BonsoirNonTypography.body)
-                            .foregroundColor(BonsoirNonColors.textSecondary)
-                    } else {
-                        // Touch ID failed or cancelled — show options
-                        if let errorMessage {
-                            Text(errorMessage)
-                                .font(BonsoirNonTypography.caption)
-                                .foregroundColor(BonsoirNonColors.error)
-                        }
-
-                        PrimaryButton("Try Again", icon: "touchid") {
-                            attemptTouchID()
-                        }
-                        .padding(.top, 4)
-
-                        SecondaryButton("Use Password Instead") {
-                            OverlayWindowService.shared.enableKeyboardInput()
-                            withAnimation(BonsoirNonAnimations.standard) {
-                                showPasswordInput = true
+                            SecondaryButton("Use Password Instead") {
+                                OverlayWindowService.shared.enableKeyboardInput()
+                                withAnimation(BonsoirNonAnimations.standard) {
+                                    showPasswordInput = true
+                                }
                             }
                         }
-                    }
 
-                    // Dev mode skip button
-                    #if DEBUG
-                    Button("Skip (Dev)") {
-                        onDismiss()
+                        // Dev mode skip button
+                        #if DEBUG
+                        Button("Skip (Dev)") {
+                            onDismiss()
+                        }
+                        .font(BonsoirNonTypography.caption)
+                        .foregroundColor(BonsoirNonColors.error)
+                        .padding(.top, 8)
+                        #endif
                     }
-                    .font(BonsoirNonTypography.caption)
-                    .foregroundColor(BonsoirNonColors.error)
-                    .padding(.top, 8)
-                    #endif
+                    .padding(40)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(BonsoirNonColors.cardDark)
+                            .shadow(color: .black.opacity(0.3), radius: 20, y: 8)
+                    )
+                    .scaleEffect(isVisible ? 1.0 : 0.9)
+                    .opacity(isVisible ? 1.0 : 0.0)
+                    .transition(.opacity)
                 }
-                .padding(40)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(BonsoirNonColors.cardDark)
-                        .shadow(color: .black.opacity(0.3), radius: 20, y: 8)
-                )
-                .scaleEffect(isVisible ? 1.0 : 0.9)
-                .opacity(isVisible ? 1.0 : 0.0)
-                .transition(.opacity)
+
+                // Ways out that never unlock: the app is hidden or quit and stays locked.
+                if authState == .waitingForUser || showPasswordInput {
+                    HStack(spacing: 24) {
+                        SecondaryButton("Not Now") {
+                            OverlayWindowService.shared.leaveLocked()
+                        }
+                        SecondaryButton("Quit \(appName)") {
+                            OverlayWindowService.shared.quitLockedApp()
+                        }
+                    }
+                    .opacity(isVisible ? 1.0 : 0.0)
+                }
             }
         }
         .onAppear {

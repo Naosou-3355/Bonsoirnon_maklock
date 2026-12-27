@@ -181,6 +181,12 @@ final class AppMonitorService: ObservableObject {
         }
     }
 
+    /// Re-evaluate an app that became active while an overlay was showing
+    /// (its own activation event was skipped because of that overlay).
+    func evaluate(_ runningApp: NSRunningApplication) {
+        handleAppEvent(runningApp)
+    }
+
     private func handleAppEvent(_ runningApp: NSRunningApplication) {
         guard let bundleID = runningApp.bundleIdentifier else { return }
 

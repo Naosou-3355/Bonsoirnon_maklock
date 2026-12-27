@@ -13,12 +13,24 @@ final class OverlayWindowService {
     /// Passes the name of the unlocked app.
     var onUnlocked: ((String) -> Void)?
 
+    /// Callback when the overlay closes WITHOUT unlocking (user left, switched app, timeout).
+    var onClosedLocked: (() -> Void)?
+
     private init() {
         // Observe screen configuration changes (connect/disconnect monitors)
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(screensDidChange),
             name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+
+        // Switching to another app (Cmd+Tab, Dock, click) closes the overlay and
+        // leaves the protected app locked, so the user is never trapped.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(otherAppDidActivate),
+            name: NSWorkspace.didActivateApplicationNotification,
             object: nil
         )
     }
@@ -73,9 +85,29 @@ final class OverlayWindowService {
         hide()
     }
 
+    /// "Not Now": close the overlay, hide the protected app, keep it locked.
+    func leaveLocked() {
+        NSLog("[BonsoirNon] User left the lock screen — app stays locked")
+        dismissWithoutUnlock()
+    }
+
+    /// Quit the protected app, then close the overlay. Nothing is unlocked.
+    func quitLockedApp() {
+        guard let bundleID = currentApp?.bundleIdentifier else {
+            dismissWithoutUnlock()
+            return
+        }
+        let running = NSWorkspace.shared.runningApplications
+            .first(where: { $0.bundleIdentifier == bundleID })
+        dismissWithoutUnlock()
+        running?.terminate()
+        NSLog("[BonsoirNon] Quit locked app: %@", bundleID)
+    }
+
     /// Close the overlay WITHOUT unlocking: the protected app is hidden and stays locked.
-    /// Used by the timeout failsafe so that waiting never grants access.
+    /// Used by "Not Now", "Quit", switching to another app and the timeout failsafe.
     func dismissWithoutUnlock() {
+        guard isShowing else { return }
         stopTimeoutTimer()
         AuthenticationService.shared.cancelAuthentication()
 
@@ -104,7 +136,26 @@ final class OverlayWindowService {
             }
         }
 
-        NSLog("[BonsoirNon] Overlay timed out — protected app hidden, still locked")
+        onClosedLocked?()
+        NSLog("[BonsoirNon] Overlay closed without unlocking — protected app hidden, still locked")
+    }
+
+    @objc private func otherAppDidActivate(_ notification: Notification) {
+        guard isShowing,
+              let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.activationPolicy == .regular,                       // a real app, not a system dialog
+              app.bundleIdentifier != Bundle.main.bundleIdentifier,  // not ourselves (password input)
+              app.bundleIdentifier != currentApp?.bundleIdentifier,  // not the locked app
+              !AuthenticationService.shared.isAuthenticating          // don't break a Touch ID prompt
+        else { return }
+
+        NSLog("[BonsoirNon] Switched to %@ — closing overlay, app stays locked",
+              app.bundleIdentifier ?? "?")
+        dismissWithoutUnlock()
+
+        // The app we switched to may itself be protected: its activation was ignored
+        // while the overlay was up, so check it now.
+        AppMonitorService.shared.evaluate(app)
     }
 
     /// Whether an overlay is currently displayed.

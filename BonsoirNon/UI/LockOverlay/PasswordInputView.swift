@@ -43,6 +43,7 @@ struct PasswordInputView: View {
                 .fill(BonsoirNonColors.cardDark)
                 .shadow(color: .black.opacity(0.3), radius: 20, y: 8)
         )
+        .onExitCommand { onCancel() }
     }
 
     private func verifyPassword() {
