@@ -115,16 +115,6 @@ struct LockOverlayView: View {
                     }
                 }
             }
-
-            // Dev mode skip button
-            #if DEBUG
-            Button("Passer (dev)") {
-                onDismiss()
-            }
-            .font(BonsoirNonTypography.caption)
-            .foregroundColor(BonsoirNonColors.error)
-            .padding(.top, 8)
-            #endif
         }
         .padding(40)
         .background(

@@ -8,7 +8,7 @@ import AppKit
 /// - Panic key (Cmd+Option+Shift+Control+U) dismisses all overlays instantly (DEBUG builds only)
 /// - System blacklist prevents locking Terminal, Xcode, and other dev tools
 /// - Overlay timeout (60s) auto-dismisses stuck overlays
-/// - Dev mode (DEBUG only) adds Skip button and 10s auto-dismiss
+/// - Dev mode (DEBUG only) adds a 25s auto-dismiss
 final class SafetyManager {
     static let shared = SafetyManager()
 
